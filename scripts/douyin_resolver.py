@@ -41,12 +41,12 @@ DETAIL_JS = """async (vid) => {
 
 
 def extract_url(text: str) -> str:
-    m = URL_RE.search(text or "")
-    if not m:
-        raise ValueError("未找到有效的分享链接")
-    url = m.group(0).rstrip("，。,.；;！!）)")
-    # 去掉分享文案里附带的查询串噪声，保留原始链接即可
-    return url
+    for match in URL_RE.finditer(text or ""):
+        url = match.group(0).rstrip("，。,.；;！!）)】]>\"'")
+        host = (urlsplit(url).hostname or "").lower()
+        if host in {"douyin.com", "iesdouyin.com"} or host.endswith((".douyin.com", ".iesdouyin.com")):
+            return url
+    raise ValueError("未找到抖音视频链接，请粘贴抖音链接或完整分享文案")
 
 
 def parse_share_url(text: str, timeout: int = 25) -> tuple[str, str]:

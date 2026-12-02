@@ -29,6 +29,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from mac_workflow import run_task, clean_cache, chat_endpoint, DEFAULT_NOTE_PROMPT  # noqa: E402
 import config as cfg_mod  # noqa: E402
 from download_models import download_required  # noqa: E402
+from douyin_resolver import extract_url  # noqa: E402
 
 KEY_SERVICE = "video-to-md/mac-app"
 
@@ -183,7 +184,8 @@ class MainWindow(QMainWindow):
         vault_row.addWidget(choose_vault)
 
         self.link = QLineEdit()
-        self.link.setPlaceholderText("粘贴公开抖音视频链接")
+        self.link.setPlaceholderText("粘贴抖音链接或整段分享文案")
+        self.link.editingFinished.connect(self.normalize_share_input)
         choose_source = QPushButton("选择文件…")
         choose_source.clicked.connect(self.choose_source)
         self.choose_source_button = choose_source
@@ -219,7 +221,8 @@ class MainWindow(QMainWindow):
         source.setContentsMargins(24, 22, 24, 24)
         source.setSpacing(10)
         source.addWidget(self.label("输入与产物", "cardTitle"))
-        source.addWidget(self.label("选择素材，再指定要得到的文件或笔记。", "hint"))
+        self.source_hint = self.label("直接粘贴抖音分享文案，软件会提取其中的链接。", "hint")
+        source.addWidget(self.source_hint)
         source.addWidget(self.label("输入来源", "fieldLabel"))
         source.addWidget(self.source_type)
         source.addLayout(source_row)
@@ -393,7 +396,9 @@ class MainWindow(QMainWindow):
             self.target.setCurrentIndex(next(i for i in range(self.target.count()) if self.target.itemData(i) in allowed))
         target = self.target.currentData()
         self.choose_source_button.setVisible(kind != "douyin")
-        self.link.setPlaceholderText("粘贴公开抖音视频链接" if kind == "douyin" else "选择本地文件")
+        self.link.setPlaceholderText("粘贴抖音链接或整段分享文案" if kind == "douyin" else "选择本地文件")
+        self.source_hint.setText("直接粘贴抖音分享文案，软件会提取其中的链接。" if kind == "douyin" else
+                                 "选择本地媒体文件，再指定要得到的产物。")
         for widget in self.vault_row:
             widget.setVisible(target == "obsidian")
         self.vault_label.setVisible(target == "obsidian")
@@ -414,6 +419,14 @@ class MainWindow(QMainWindow):
         path, _ = QFileDialog.getOpenFileName(self, "选择媒体文件", str(Path.home()), filters)
         if path:
             self.link.setText(path)
+
+    def normalize_share_input(self) -> None:
+        if self.source_type.currentData() != "douyin" or not self.link.text().strip():
+            return
+        try:
+            self.link.setText(extract_url(self.link.text()))
+        except ValueError:
+            pass  # 点击开始处理时显示具体错误，保留原文供用户修改。
 
     def choose_vault(self) -> None:
         folder = QFileDialog.getExistingDirectory(self, "选择 Obsidian 知识库", self.vault.text())
@@ -464,6 +477,13 @@ class MainWindow(QMainWindow):
         if not self.refresh_models():
             return
         link, dest = self.link.text().strip(), self.dest.text().strip()
+        if self.source_type.currentData() == "douyin" and link:
+            try:
+                link = extract_url(link)
+                self.link.setText(link)
+            except ValueError as exc:
+                QMessageBox.warning(self, "链接无效", str(exc))
+                return
         url, model, key = self.api_url.text().strip(), self.model.text().strip(), self.key.text().strip()
         if not link or not dest:
             QMessageBox.warning(self, "信息不完整", "请填写视频链接和保存目录。")
